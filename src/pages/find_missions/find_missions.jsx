@@ -31,7 +31,7 @@ const FindMissions = () => {
   useEffect(() => {
     const INITIAL_CENTER = [-78.99, 35.43];
     const INITIAL_ZOOM = 7;
-    mapboxgl.accessToken = process.env.REACT_APP_MAPBOX_ACCESS_TOKEN;
+    mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
 
     mapRef.current = new mapboxgl.Map({
       container: mapContainerRef.current,
@@ -220,7 +220,7 @@ const FindMissions = () => {
     try {
       setIsLoading(true);
       const response = await fetch(
-        process.env.REACT_APP_API_URL + "/flight-list",
+        import.meta.env.VITE_API_URL + "/flight-list",
         {
           method: "POST",
           headers: {

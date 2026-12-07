@@ -31,17 +31,17 @@ const Header = ({ showHelp = false }) => {
       >
         <Box sx={{ display: "flex", alignItems: "center" }}>
           <img
-            src={`${process.env.PUBLIC_URL}/ncsu-logo.png`}
+            src={`${import.meta.env.BASE_URL}ncsu-logo.png`}
             alt="NC State Logo"
             style={{ width: "240px", height: "70px" }}
           />
           <img
-            src={`${process.env.PUBLIC_URL}/usda-logo.png`}
+            src={`${import.meta.env.BASE_URL}usda-logo.png`}
             alt="USDA Logo"
             style={{ width: "70px", height: "50px" }}
           />
           <img
-            src={`${process.env.PUBLIC_URL}/dash-with-logo.png`}
+            src={`${import.meta.env.BASE_URL}dash-with-logo.png`}
             alt="DASH Logo"
             style={{ width: "70px", height: "70px", paddingLeft: "30px" }}
           />

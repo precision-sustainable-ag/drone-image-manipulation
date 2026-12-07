@@ -156,7 +156,7 @@ function DrawPlots() {
     try {
       setLoading(true);
       const response = await axios.post(
-        process.env.REACT_APP_API_URL + "/set-grid",
+        import.meta.env.VITE_API_URL + "/set-grid",
         requestData,
         {
           headers: {
