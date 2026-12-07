@@ -1,3 +1,4 @@
+import { APP_BASE_URL } from "../config/viewer";
 import React, { useState } from "react";
 import { Button, Box, Typography, Modal, IconButton } from "@mui/material";
 import CloseIcon from "@mui/icons-material/Close";
@@ -31,17 +32,17 @@ const Header = ({ showHelp = false }) => {
       >
         <Box sx={{ display: "flex", alignItems: "center" }}>
           <img
-            src={`${import.meta.env.BASE_URL}ncsu-logo.png`}
+            src={`${APP_BASE_URL}ncsu-logo.png`}
             alt="NC State Logo"
             style={{ width: "240px", height: "70px" }}
           />
           <img
-            src={`${import.meta.env.BASE_URL}usda-logo.png`}
+            src={`${APP_BASE_URL}usda-logo.png`}
             alt="USDA Logo"
             style={{ width: "70px", height: "50px" }}
           />
           <img
-            src={`${import.meta.env.BASE_URL}dash-with-logo.png`}
+            src={`${APP_BASE_URL}dash-with-logo.png`}
             alt="DASH Logo"
             style={{ width: "70px", height: "70px", paddingLeft: "30px" }}
           />

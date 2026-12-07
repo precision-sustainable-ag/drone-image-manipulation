@@ -1,3 +1,4 @@
+import { API_BASE_URL, TILER_BASE_URL } from "../../config/viewer";
 import React, {
   forwardRef,
   useEffect,
@@ -45,8 +46,8 @@ const PlotMap = forwardRef(({ apiOutput }, ref) => {
 
     mapRef.current.on("load", async () => {
       const response = await fetch(
-        `${import.meta.env.VITE_TILING_SERVER_URL}/metadata/${flightDetails.cog_path}`
-        //`${import.meta.env.VITE_API_URL}/data/metadata/${flightDetails.cog_path}`
+        `${TILER_BASE_URL}/metadata/${flightDetails.cog_path}`
+        //`${API_BASE_URL}/data/metadata/${flightDetails.cog_path}`
       );
       if (!response.ok) {
         throw new Error("Failed to fetch metadata");
@@ -56,8 +57,8 @@ const PlotMap = forwardRef(({ apiOutput }, ref) => {
       mapRef.current.addSource("cog-source", {
         type: "raster",
         tiles: [
-          `${import.meta.env.VITE_TILING_SERVER_URL}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?` +
-          // `${import.meta.env.VITE_API_URL}/data/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?` +
+          `${TILER_BASE_URL}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?` +
+          // `${API_BASE_URL}/data/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?` +
             `url=${metadata.url}` +
             `&format=png` +
             `&bidx=1&bidx=2&bidx=3` + // Specify RGB bands
@@ -137,7 +138,7 @@ const PlotMap = forwardRef(({ apiOutput }, ref) => {
     try {
       setIsLoading(true);
 
-      const response = await fetch(`${import.meta.env.VITE_API_URL}/export-images`, {
+      const response = await fetch(`${API_BASE_URL}/export-images`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
