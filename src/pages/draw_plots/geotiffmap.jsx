@@ -1,3 +1,4 @@
+import { API_BASE_URL, TILER_BASE_URL } from "../../config/viewer";
 import React, { useEffect, useRef, useState } from "react";
 import { Box } from "@mui/material";
 import "../../styles/App.css";
@@ -98,8 +99,8 @@ const GeoTIFFMap = ({
 
     mapRef.current.on("load", async () => {
       const response = await fetch(
-        `${import.meta.env.VITE_TILING_SERVER_URL}/metadata/${flightDetails.cog_path}`
-        // `${import.meta.env.VITE_API_URL}/data/metadata/${flightDetails.cog_path}`
+        `${TILER_BASE_URL}/metadata/${flightDetails.cog_path}`
+        // `${API_BASE_URL}/data/metadata/${flightDetails.cog_path}`
       );
       if (!response.ok) {
         throw new Error("Failed to fetch metadata");
@@ -109,8 +110,8 @@ const GeoTIFFMap = ({
       mapRef.current.addSource("cog-source", {
         type: "raster",
         tiles: [
-          `${import.meta.env.VITE_TILING_SERVER_URL}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?` +
-          // `${import.meta.env.VITE_API_URL}/data/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?` +
+          `${TILER_BASE_URL}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?` +
+          // `${API_BASE_URL}/data/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?` +
             `url=${metadata.url}` +
             `&format=png` +
             `&bidx=1&bidx=2&bidx=3` + // Specify RGB bands

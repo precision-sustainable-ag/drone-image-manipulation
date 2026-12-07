@@ -36,7 +36,8 @@
     "build:hpc": "npm run build",
     "dev": "vite",
     "format": "prettier --write .",
-    "build:local": "npm run build"
+    "build:local": "npm run build",
+    "test": "node --test tests/viewerUrls.test.mjs"
   },
   "browserslist": {
     "production": [

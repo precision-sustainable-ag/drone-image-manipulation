@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "../../config/viewer";
 import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
@@ -220,7 +221,7 @@ const FindMissions = () => {
     try {
       setIsLoading(true);
       const response = await fetch(
-        import.meta.env.VITE_API_URL + "/flight-list",
+        API_BASE_URL + "/flight-list",
         {
           method: "POST",
           headers: {

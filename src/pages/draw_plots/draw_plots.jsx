@@ -1,3 +1,4 @@
+import { API_BASE_URL } from "../../config/viewer";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
@@ -156,7 +157,7 @@ function DrawPlots() {
     try {
       setLoading(true);
       const response = await axios.post(
-        import.meta.env.VITE_API_URL + "/set-grid",
+        API_BASE_URL + "/set-grid",
         requestData,
         {
           headers: {
