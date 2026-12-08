@@ -17,6 +17,13 @@ import { createXYZ } from "ol/tilegrid.js";
 import { transformExtent } from "ol/proj.js";
 import { intersects } from "ol/extent.js";
 import ScaleLine from "ol/control/ScaleLine.js";
+import Draw from "ol/interaction/Draw.js";
+import { never } from "ol/events/condition.js";
+import VectorLayer from "ol/layer/Vector.js";
+import VectorSource from "ol/source/Vector.js";
+import MultiPoint from "ol/geom/MultiPoint.js";
+import { Style, Stroke, Fill, Circle as CircleStyle } from "ol/style.js";
+import { distanceMeters, formatDistance } from "../../utils/mapMeasurement.mjs";
 import "ol/ol.css";
 
 const demoMode = import.meta.env.VITE_ATLAS_VIEWER_DEMO === "true";
@@ -29,6 +36,9 @@ function Explore() {
   const scaleTargetRef = useRef(null);
   const resetViewRef = useRef(null);
   const [mapReady, setMapReady] = useState(false);
+  const measurementRef = useRef(null);
+  const [measuring, setMeasuring] = useState(false);
+  const [distance, setDistance] = useState(null);
 
   // const INITIAL_CENTER = [-78.99, 35.43];
   // const INITIAL_ZOOM = 7;
@@ -73,7 +83,11 @@ function Explore() {
   };
 
   useEffect(() => {
-    if (demoMode) setMapReady(false);
+    if (demoMode) {
+      setMapReady(false);
+      setMeasuring(false);
+      setDistance(null);
+    }
     if (!flightDetails) return;
 
     if (demoMode && flightDetails.view_only) {
@@ -81,6 +95,9 @@ function Explore() {
       const rasterBase = `${TILER_BASE_URL}/flights/${encodeURIComponent(flightDetails.flight_id)}/orthophoto`;
       let map;
       let resetOnKey;
+      let draw;
+      let measurementSource;
+      let disposed = false;
       const target = mapContainerRef.current;
       (async () => {
         try {
@@ -135,9 +152,77 @@ function Explore() {
           }));
           resetViewRef.current = resetView;
 
+          // A separate vector overlay never modifies the raster or catalog.
+          measurementSource = new VectorSource({ wrapX: false });
+          const measurementStyle = [
+            new Style({ stroke: new Stroke({ color: "#202020", width: 6 }) }),
+            new Style({ stroke: new Stroke({ color: "#ffe34d", width: 3 }) }),
+            new Style({
+              geometry: (feature) => {
+                const geometry = feature.getGeometry();
+                return geometry.getType() === "LineString"
+                  ? new MultiPoint(geometry.getCoordinates())
+                  : geometry;
+              },
+              image: new CircleStyle({
+                radius: 5, fill: new Fill({ color: "#ffe34d" }),
+                stroke: new Stroke({ color: "#202020", width: 2 }),
+              }),
+            }),
+          ];
+          map.addLayer(new VectorLayer({
+            source: measurementSource,
+            style: measurementStyle,
+          }));
+          draw = new Draw({
+            type: "LineString",
+            source: measurementSource,
+            maxPoints: 2,
+            stopClick: true,
+            freehandCondition: never,
+            style: measurementStyle,
+          });
+          draw.setActive(false);
+          map.addInteraction(draw);
+
+          const finishMode = () => {
+            draw.setActive(false);
+            target.style.cursor = "";
+            setMeasuring(false);
+          };
+          const clear = () => {
+            draw.abortDrawing();
+            finishMode();
+            measurementSource.clear();
+            setDistance(null);
+          };
+          measurementRef.current = {
+            start: () => {
+              clear();
+              draw.setActive(true);
+              target.style.cursor = "crosshair";
+              setMeasuring(true);
+              target.focus({ preventScroll: true });
+            },
+            clear,
+          };
+          draw.on("drawend", (event) => {
+            const meters = distanceMeters(event.feature.getGeometry(), view.getProjection());
+            setDistance(meters);
+            // Draw inserts the completed feature after dispatching drawend.
+            queueMicrotask(() => {
+              if (!disposed) finishMode();
+            });
+          });
+
           // Preserve Ctrl/Cmd+0 for the browser's own page zoom.
           // Unmodified 0 resets the map only when its container has focus.
           resetOnKey = (event) => {
+            if (event.key === "Escape" && draw.getActive()) {
+              event.preventDefault();
+              measurementRef.current?.clear();
+              return;
+            }
             if (event.key === "0" && !event.ctrlKey && !event.metaKey &&
                 !event.altKey && !event.shiftKey && event.target === target) {
               event.preventDefault();
@@ -154,8 +239,16 @@ function Explore() {
         }
       })();
       return () => {
+        disposed = true;
         controller.abort();
         resetViewRef.current = null;
+        measurementRef.current = null;
+        if (draw) {
+          draw.abortDrawing();
+          map.removeInteraction(draw);
+        }
+        measurementSource?.clear();
+        target.style.cursor = "";
         if (resetOnKey) target.removeEventListener("keydown", resetOnKey);
         if (map) {
           // External controls must be detached before disposing the map.
@@ -327,6 +420,46 @@ function Explore() {
               {!mapReady && <Typography variant="caption" color="text.secondary">
                 Select a flight to enable map controls.
               </Typography>}
+              <Divider sx={{ my: 2 }} />
+              <Typography variant="body2" sx={{ fontWeight: 600 }} id="measurement-heading">
+                Measurements
+              </Typography>
+              <Button fullWidth variant={measuring ? "contained" : "outlined"}
+                disabled={!mapReady}
+                aria-pressed={measuring}
+                onClick={() => measuring ? measurementRef.current?.clear()
+                  : measurementRef.current?.start()}
+                sx={{ mt: 1, textTransform: "none",
+                  color: measuring ? "#fff" : "#405535",
+                  borderColor: "#516B42",
+                  ...(measuring ? { bgcolor: "#516B42",
+                    "&:hover": { bgcolor: "#405535" } } : {}) }}>
+                {measuring ? "Cancel measurement" : "Measure distance"}
+              </Button>
+              <Typography variant="caption" component="div" sx={{ mt: 1 }}>
+                {measuring
+                  ? "Click two points on the map. Press Esc to cancel."
+                  : "Measure the horizontal distance between two points."}
+              </Typography>
+              <Box role="status" aria-live="polite" sx={{ mt: 1 }}>
+                {distance !== null && (
+                  <>
+                    <Typography variant="h6" component="div">
+                      {formatDistance(distance)}
+                    </Typography>
+                    <Typography variant="caption" component="div" color="text.secondary">
+                      Approximate spherical ground distance; elevation excluded.
+                    </Typography>
+                  </>
+                )}
+              </Box>
+              {distance !== null && (
+                <Button fullWidth size="small" disabled={!mapReady}
+                  onClick={() => measurementRef.current?.clear()}
+                  sx={{ mt: 0.5, textTransform: "none", color: "#405535" }}>
+                  Clear measurement
+                </Button>
+              )}
               <Typography variant="body2" sx={{ mt: 2, fontWeight: 600 }}>
                 Navigation
               </Typography>
@@ -362,7 +495,7 @@ function Explore() {
               id="map-container"
               ref={mapContainerRef}
               tabIndex={demoMode ? 0 : undefined}
-              aria-label={demoMode ? "Orthophoto map. Press 0 to reset view." : undefined}
+              aria-label={demoMode ? "Orthophoto map. Press 0 to reset view. Escape cancels measurement." : undefined}
               style={{ width: "100%", height: demoMode ? "calc(100vh - 190px)" : "100%" }}
             />
           ) : (
