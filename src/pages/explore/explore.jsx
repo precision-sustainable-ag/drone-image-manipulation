@@ -1,4 +1,4 @@
-import { API_BASE_URL, TILER_BASE_URL } from "../../config/viewer";
+import { TILER_BASE_URL } from "../../config/viewer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Box, Typography } from "@mui/material";
@@ -22,9 +22,11 @@ function Explore() {
     return state ? Object.values(state) : [];
   }, [state]);
   const [flightDetails, setFlightDetails] = useState("");
+  const [mapError, setMapError] = useState("");
   const [filteredFlights, setFilteredFlights] = useState(flightList);
 
   const handleFlightDetailsUpdate = (newFlightDetails) => {
+    setMapError("");
     setFlightDetails(newFlightDetails);
   };
 
@@ -45,63 +47,56 @@ function Explore() {
     });
     mapRef.current.addControl(new mapboxgl.NavigationControl(), "top-left");
 
-    mapRef.current.on("load", async () => {
-      const response = await fetch(
-        `${TILER_BASE_URL}/metadata/${flightDetails.cog_path}`
-      );
-      if (response.ok) {
-        console.log(TILER_BASE_URL);
+    const map = mapRef.current;
+    const controller = new AbortController();
+    const rasterBase = `${TILER_BASE_URL}/flights/${encodeURIComponent(flightDetails.flight_id)}/orthophoto`;
+
+    map.on("load", async () => {
+      try {
+        const response = await fetch(`${rasterBase}/metadata`, {
+          signal: controller.signal,
+        });
+        if (!response.ok) {
+          throw new Error("Orthophoto metadata unavailable");
+        }
+        const metadata = await response.json();
+        if (controller.signal.aborted) return;
+
+        map.addSource("cog-source", {
+          type: "raster",
+          tiles: [`${rasterBase}/tiles/{z}/{x}/{y}.png`],
+          tileSize: 256,
+          minzoom: metadata.minzoom,
+          maxzoom: metadata.maxzoom,
+          bounds: metadata.geographic_bounds,
+        });
+
+        map.addLayer({
+          id: "cog-layer",
+          type: "raster",
+          source: "cog-source",
+          paint: {
+            "raster-opacity": 1,
+            "raster-resampling": "linear",
+          },
+        });
+
+        map.setMaxZoom(metadata.maxzoom);
+        map.fitBounds(metadata.geographic_bounds, {
+          padding: 50,
+          duration: 0,
+        });
+        map.setMinZoom(Math.min(map.getZoom(), metadata.minzoom));
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setMapError("Unable to load the published orthophoto.");
+        }
       }
-      // const response = await fetch(
-      //   `${TILER_BASE_URL}/metadata/${flightDetails.cog_path}`
-      // );
-      if (!response.ok) {
-        throw new Error("Failed to fetch metadata");
-      }
-      const metadata = await response.json();
-
-      mapRef.current.addSource("cog-source", {
-        type: "raster",
-        tiles: [
-          `${TILER_BASE_URL}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?` +
-          // `${API_BASE_URL}/data/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?` +
-            `url=${metadata.url}` +
-            `&format=png` +
-            `&bidx=1&bidx=2&bidx=3` + // Specify RGB bands
-            `&resampling=bilinear`, // Use bilinear resampling for better quality
-        ],
-        tileSize: 256,
-        minzoom: metadata.minzoom,
-        maxzoom: metadata.maxzoom,
-        bounds: metadata.geographic_bounds,
-      });
-
-      mapRef.current.addLayer({
-        id: "cog-layer",
-        type: "raster",
-        source: "cog-source",
-        paint: {
-          "raster-opacity": 1,
-          "raster-resampling": "linear",
-        },
-      });
-
-      // Fit map to bounds
-      mapRef.current.fitBounds(metadata.geographic_bounds, {
-        padding: 50,
-        duration: 1000,
-      });
-
-      // Set minimum and maximum zoom based on the bounds
-      const minZoom = Math.log2(
-        360 / (metadata.geographic_bounds[2] - metadata.geographic_bounds[0])
-      );
-      mapRef.current.setMinZoom(minZoom);
-      mapRef.current.setMaxZoom(metadata.maxzoom);
     });
 
     return () => {
-      mapRef.current.remove();
+      controller.abort();
+      map.remove();
     };
   }, [flightDetails]);
 
@@ -176,8 +171,14 @@ function Explore() {
             alignItems: "center",
             justifyContent: "center",
             p: 2,
+            position: "relative",
           }}
         >
+          {mapError && (
+            <Typography role="alert" sx={{ position: "absolute", top: 20, zIndex: 10, bgcolor: "white", p: 1 }}>
+              {mapError}
+            </Typography>
+          )}
           {flightDetails ? (
             <div
               id="map-container"
@@ -194,7 +195,7 @@ function Explore() {
         prevFunc={() => {
           navigate("/");
         }}
-        nextFunc={() => {
+        nextFunc={flightDetails?.view_only ? undefined : () => {
           if (!flightDetails) {
             alert("Select a flight to proceed");
             return;
