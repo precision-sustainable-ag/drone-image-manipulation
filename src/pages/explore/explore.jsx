@@ -1,7 +1,7 @@
 import { API_BASE_URL, TILER_BASE_URL } from "../../config/viewer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { Box, Typography } from "@mui/material";
+import { Box, Button, Divider, Typography } from "@mui/material";
 import "../../styles/App.css";
 import FlightList from "./flight_list";
 import FlightFilters from './flight_filters';
@@ -17,7 +17,6 @@ import { createXYZ } from "ol/tilegrid.js";
 import { transformExtent } from "ol/proj.js";
 import { intersects } from "ol/extent.js";
 import ScaleLine from "ol/control/ScaleLine.js";
-import Control from "ol/control/Control.js";
 import "ol/ol.css";
 
 const demoMode = import.meta.env.VITE_ATLAS_VIEWER_DEMO === "true";
@@ -27,6 +26,9 @@ function Explore() {
   const navigate = useNavigate();
   const mapRef = useRef();
   const mapContainerRef = useRef();
+  const scaleTargetRef = useRef(null);
+  const resetViewRef = useRef(null);
+  const [mapReady, setMapReady] = useState(false);
 
   // const INITIAL_CENTER = [-78.99, 35.43];
   // const INITIAL_ZOOM = 7;
@@ -66,10 +68,12 @@ function Explore() {
 
   const handleFlightDetailsUpdate = (newFlightDetails) => {
     setMapError("");
+    if (newFlightDetails !== flightDetails) setMapReady(false);
     setFlightDetails(newFlightDetails);
   };
 
   useEffect(() => {
+    if (demoMode) setMapReady(false);
     if (!flightDetails) return;
 
     if (demoMode && flightDetails.view_only) {
@@ -124,23 +128,12 @@ function Explore() {
             });
           };
 
-          map.addControl(new ScaleLine({ units: "metric", minWidth: 100 }));
-
-          const resetElement = document.createElement("div");
-          resetElement.className = "ol-control";
-          Object.assign(resetElement.style, { top: "0.5em", right: "0.5em" });
-          const resetButton = document.createElement("button");
-          resetButton.type = "button";
-          resetButton.textContent = "Reset view";
-          resetButton.title = "Fit the complete orthophoto (0 when map is focused)";
-          resetButton.setAttribute("aria-keyshortcuts", "0");
-          Object.assign(resetButton.style, {
-            width: "auto", padding: "0 0.6em", fontSize: "0.875rem",
-            height: "2em", backgroundColor: "#516B42", color: "#fff",
-          });
-          resetButton.addEventListener("click", resetView);
-          resetElement.appendChild(resetButton);
-          map.addControl(new Control({ element: resetElement }));
+          map.addControl(new ScaleLine({
+            target: scaleTargetRef.current,
+            units: "metric",
+            minWidth: 100,
+          }));
+          resetViewRef.current = resetView;
 
           // Preserve Ctrl/Cmd+0 for the browser's own page zoom.
           // Unmodified 0 resets the map only when its container has focus.
@@ -153,6 +146,7 @@ function Explore() {
           };
           target.addEventListener("keydown", resetOnKey);
           resetView();
+          setMapReady(true);
         } catch (error) {
           if (!controller.signal.aborted) {
             setMapError("Unable to load the published orthophoto. " + error.message);
@@ -161,8 +155,11 @@ function Explore() {
       })();
       return () => {
         controller.abort();
+        resetViewRef.current = null;
         if (resetOnKey) target.removeEventListener("keydown", resetOnKey);
         if (map) {
+          // External controls must be detached before disposing the map.
+          map.getControls().clear();
           map.setTarget(undefined);
           map.dispose();
         }
@@ -264,7 +261,7 @@ function Explore() {
             backgroundColor: "rgba(240,247,235,.5)",
             display: "flex",
             flexDirection: "column",
-            overflow: "hidden",
+            overflow: demoMode ? "auto" : "hidden",
             height: "calc(100vh - 111px)",
           }}
         >
@@ -290,8 +287,8 @@ function Explore() {
           
           <Box
             sx={{
-              overflowY: "auto",
-              flexGrow: 1,
+              overflowY: demoMode ? "visible" : "auto",
+              flexGrow: demoMode ? 0 : 1,
               px: 1,
             }}
           >
@@ -300,6 +297,48 @@ function Explore() {
               flightList={filteredFlights}
             />
           </Box>
+
+          {demoMode && (
+            <Box component="section" aria-labelledby="map-controls-heading"
+              sx={{ px: 2, py: 2, flexShrink: 0 }}>
+              <Divider sx={{ mb: 2 }} />
+              <Typography id="map-controls-heading" variant="h6" gutterBottom>
+                Map controls
+              </Typography>
+              <Button fullWidth variant="contained" disabled={!mapReady}
+                onClick={() => resetViewRef.current?.()}
+                aria-keyshortcuts="0"
+                title="Fit the complete orthophoto. Press 0 when the map has focus."
+                sx={{ justifyContent: "space-between", textTransform: "none",
+                  bgcolor: "#516B42", "&:hover": { bgcolor: "#405535" } }}>
+                Reset view
+                <Box component="kbd" aria-hidden="true" sx={{ fontFamily: "inherit",
+                  fontSize: "0.8rem", border: "1px solid currentColor",
+                  borderRadius: 1, px: 0.75, ml: 1 }}>0</Box>
+              </Button>
+              <Typography variant="body2" sx={{ mt: 2, fontWeight: 600 }}>
+                Map scale
+              </Typography>
+              <Box ref={scaleTargetRef} sx={{ minHeight: 32, mt: 0.5,
+                "& .ol-scale-line": { position: "static", display: "inline-block",
+                  backgroundColor: "#516B42", padding: "4px 8px" },
+                "& .ol-scale-line-inner": { fontSize: "14px", color: "#fff",
+                  borderColor: "#fff" } }} />
+              {!mapReady && <Typography variant="caption" color="text.secondary">
+                Select a flight to enable map controls.
+              </Typography>}
+              <Typography variant="body2" sx={{ mt: 2, fontWeight: 600 }}>
+                Navigation
+              </Typography>
+              <Box component="ul" sx={{ pl: 2.5, mt: 0.5, mb: 0, fontSize: "0.875rem",
+                "& li": { mb: 0.5 } }}>
+                <li>Scroll or + / − to zoom</li>
+                <li>Drag to pan</li>
+                <li>Shift + drag to zoom into an area</li>
+                <li>Press 0 when the map has focus to reset</li>
+              </Box>
+            </Box>
+          )}
         </Box>
 
         <Box
