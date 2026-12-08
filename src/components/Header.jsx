@@ -23,6 +23,8 @@ const Header = ({ showHelp = false }) => {
           right: 0,
           zIndex: 1000,
           backgroundColor: "#E6F5DD",
+          minHeight: "86px",
+          boxSizing: "border-box",
           py: 1,
           display: "flex",
           justifyContent: "space-between",
@@ -30,23 +32,48 @@ const Header = ({ showHelp = false }) => {
           px: 2,
         }}
       >
-        <Box sx={{ display: "flex", alignItems: "center" }}>
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: "24px",
+            pl: 1,
+          }}
+        >
           <img
-            src={`${APP_BASE_URL}ncsu-logo.png`}
-            alt="NC State Logo"
-            style={{ width: "240px", height: "70px" }}
+            src={`${APP_BASE_URL}ncstate-brick-2x1-red.png`}
+            alt="NC State University"
+            style={{
+              width: "120px",
+              height: "auto",
+              flexShrink: 0,
+            }}
           />
           <img
             src={`${APP_BASE_URL}usda-logo.png`}
-            alt="USDA Logo"
-            style={{ width: "70px", height: "50px" }}
+            alt="USDA"
+            style={{
+              width: "auto",
+              height: "42px",
+              flexShrink: 0,
+            }}
           />
           <img
             src={`${APP_BASE_URL}dash-with-logo.png`}
-            alt="DASH Logo"
-            style={{ width: "70px", height: "70px", paddingLeft: "30px" }}
+            alt="DASH"
+            style={{
+              width: "auto",
+              height: "60px",
+              flexShrink: 0,
+            }}
           />
-          <Typography variant="h6" sx={{ color: "#516B42", marginLeft: 2 }}>
+          <Typography
+            variant="h6"
+            sx={{
+              color: "#516B42",
+              fontSize: "1rem",
+            }}
+          >
             Automated Intelligence for Research Stations
           </Typography>
         </Box>
