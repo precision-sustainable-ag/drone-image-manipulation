@@ -1,4 +1,4 @@
-import { TILER_BASE_URL } from "../../config/viewer";
+import { API_BASE_URL, TILER_BASE_URL } from "../../config/viewer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Box, Typography } from "@mui/material";
@@ -9,6 +9,16 @@ import Header from "../../components/Header";
 import Footer from "../../components/Footer";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
+import OlMap from "ol/Map.js";
+import View from "ol/View.js";
+import TileLayer from "ol/layer/Tile.js";
+import XYZ from "ol/source/XYZ.js";
+import { createXYZ } from "ol/tilegrid.js";
+import { transformExtent } from "ol/proj.js";
+import { intersects } from "ol/extent.js";
+import "ol/ol.css";
+
+const demoMode = import.meta.env.VITE_ATLAS_VIEWER_DEMO === "true";
 
 function Explore() {
   const { state } = useLocation();
@@ -18,8 +28,35 @@ function Explore() {
 
   // const INITIAL_CENTER = [-78.99, 35.43];
   // const INITIAL_ZOOM = 7;
+  const [catalog, setCatalog] = useState(null);
+  const [catalogError, setCatalogError] = useState("");
   const flightList = useMemo(() => {
-    return state ? Object.values(state) : [];
+    return Object.values(state || catalog || {});
+  }, [state, catalog]);
+
+  useEffect(() => {
+    if (!demoMode || state) return;
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const response = await fetch(API_BASE_URL + "/flight-list", {
+          signal: controller.signal,
+          credentials: "same-origin",
+        });
+        if (!response.ok) throw new Error("HTTP " + response.status);
+        const data = await response.json();
+        if (controller.signal.aborted) return;
+        setCatalog(data.flights || {});
+        if (!Object.keys(data.flights || {}).length) {
+          setCatalogError("No published flights are available.");
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setCatalogError("Unable to load published flights. " + error.message);
+        }
+      }
+    })();
+    return () => controller.abort();
   }, [state]);
   const [flightDetails, setFlightDetails] = useState("");
   const [mapError, setMapError] = useState("");
@@ -32,6 +69,64 @@ function Explore() {
 
   useEffect(() => {
     if (!flightDetails) return;
+
+    if (demoMode && flightDetails.view_only) {
+      const controller = new AbortController();
+      const rasterBase = `${TILER_BASE_URL}/flights/${encodeURIComponent(flightDetails.flight_id)}/orthophoto`;
+      let map;
+      (async () => {
+        try {
+          const response = await fetch(rasterBase + "/metadata", {
+            signal: controller.signal,
+            credentials: "same-origin",
+          });
+          if (!response.ok) throw new Error("HTTP " + response.status);
+          const metadata = await response.json();
+          if (controller.signal.aborted) return;
+          const extent = transformExtent(metadata.geographic_bounds,
+            "EPSG:4326", "EPSG:3857");
+          const grid = createXYZ({
+            minZoom: metadata.minzoom,
+            maxZoom: metadata.maxzoom,
+            tileSize: 256,
+          });
+          const source = new XYZ({
+            tileGrid: grid,
+            wrapX: false,
+            tileUrlFunction: (coord) => {
+              if (!coord || !intersects(grid.getTileCoordExtent(coord), extent)) {
+                return undefined;
+              }
+              return `${rasterBase}/tiles/${coord[0]}/${coord[1]}/${coord[2]}.png`;
+            },
+          });
+          const view = new View({
+            projection: "EPSG:3857",
+            maxZoom: metadata.maxzoom,
+            minZoom: Math.max(0, metadata.minzoom - 2),
+          });
+          map = new OlMap({
+            target: mapContainerRef.current,
+            layers: [new TileLayer({ source, extent })],
+            view,
+          });
+          map.updateSize();
+          view.fit(extent, { padding: [40, 40, 40, 40], maxZoom: metadata.maxzoom });
+        } catch (error) {
+          if (!controller.signal.aborted) {
+            setMapError("Unable to load the published orthophoto. " + error.message);
+          }
+        }
+      })();
+      return () => {
+        controller.abort();
+        if (map) {
+          map.setTarget(undefined);
+          map.dispose();
+        }
+      };
+    }
+
     mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
 
     mapRef.current = new mapboxgl.Map({
@@ -144,6 +239,8 @@ function Explore() {
             Flights
           </Typography>
 
+          {catalogError && <Typography role="alert" sx={{ p: 2 }}>{catalogError}</Typography>}
+
           <FlightFilters
             flightList={flightList}
             setFilteredFlights={setFilteredFlights}
@@ -183,7 +280,7 @@ function Explore() {
             <div
               id="map-container"
               ref={mapContainerRef}
-              style={{ width: "100%", height: "100%" }}
+              style={{ width: "100%", height: demoMode ? "calc(100vh - 190px)" : "100%" }}
             />
           ) : (
             "Select a mission from the list"
@@ -195,7 +292,7 @@ function Explore() {
         prevFunc={() => {
           navigate("/");
         }}
-        nextFunc={flightDetails?.view_only ? undefined : () => {
+        nextFunc={demoMode || flightDetails?.view_only ? undefined : () => {
           if (!flightDetails) {
             alert("Select a flight to proceed");
             return;
