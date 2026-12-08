@@ -41,6 +41,8 @@ export function attachDistanceMeasurement(map, target, onChange) {
 
   const layer = new VectorLayer({
     source,
+    updateWhileAnimating: true,
+    updateWhileInteracting: true,
     style: (item) => {
       const geometry = item.getGeometry();
       if (!geometry) return [];
@@ -120,7 +122,9 @@ export function attachDistanceMeasurement(map, target, onChange) {
     map.on("pointerdrag", (event) => {
       pointerPixel = event.pixel.slice();
     }),
-    // Reproject the stationary cursor after wheel/keyboard/box navigation.
+    // Reproject the stationary cursor during and after navigation. The
+    // state reducer ignores unchanged coordinates, avoiding a render loop.
+    map.on("postrender", refreshPreview),
     map.on("moveend", refreshPreview),
   ];
 
