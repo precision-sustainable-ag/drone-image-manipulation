@@ -16,6 +16,8 @@ import XYZ from "ol/source/XYZ.js";
 import { createXYZ } from "ol/tilegrid.js";
 import { transformExtent } from "ol/proj.js";
 import { intersects } from "ol/extent.js";
+import ScaleLine from "ol/control/ScaleLine.js";
+import Control from "ol/control/Control.js";
 import "ol/ol.css";
 
 const demoMode = import.meta.env.VITE_ATLAS_VIEWER_DEMO === "true";
@@ -74,6 +76,8 @@ function Explore() {
       const controller = new AbortController();
       const rasterBase = `${TILER_BASE_URL}/flights/${encodeURIComponent(flightDetails.flight_id)}/orthophoto`;
       let map;
+      let resetOnKey;
+      const target = mapContainerRef.current;
       (async () => {
         try {
           const response = await fetch(rasterBase + "/metadata", {
@@ -106,12 +110,49 @@ function Explore() {
             minZoom: Math.max(0, metadata.minzoom - 2),
           });
           map = new OlMap({
-            target: mapContainerRef.current,
+            target,
             layers: [new TileLayer({ source, extent })],
             view,
           });
-          map.updateSize();
-          view.fit(extent, { padding: [40, 40, 40, 40], maxZoom: metadata.maxzoom });
+          const resetView = () => {
+            view.cancelAnimations();
+            view.setRotation(0);
+            map.updateSize();
+            view.fit(extent, {
+              padding: [40, 40, 40, 40],
+              maxZoom: metadata.maxzoom,
+            });
+          };
+
+          map.addControl(new ScaleLine({ units: "metric", minWidth: 100 }));
+
+          const resetElement = document.createElement("div");
+          resetElement.className = "ol-control";
+          Object.assign(resetElement.style, { top: "0.5em", right: "0.5em" });
+          const resetButton = document.createElement("button");
+          resetButton.type = "button";
+          resetButton.textContent = "Reset view";
+          resetButton.title = "Fit the complete orthophoto (0 when map is focused)";
+          resetButton.setAttribute("aria-keyshortcuts", "0");
+          Object.assign(resetButton.style, {
+            width: "auto", padding: "0 0.6em", fontSize: "0.875rem",
+            height: "2em", backgroundColor: "#516B42", color: "#fff",
+          });
+          resetButton.addEventListener("click", resetView);
+          resetElement.appendChild(resetButton);
+          map.addControl(new Control({ element: resetElement }));
+
+          // Preserve Ctrl/Cmd+0 for the browser's own page zoom.
+          // Unmodified 0 resets the map only when its container has focus.
+          resetOnKey = (event) => {
+            if (event.key === "0" && !event.ctrlKey && !event.metaKey &&
+                !event.altKey && !event.shiftKey && event.target === target) {
+              event.preventDefault();
+              resetView();
+            }
+          };
+          target.addEventListener("keydown", resetOnKey);
+          resetView();
         } catch (error) {
           if (!controller.signal.aborted) {
             setMapError("Unable to load the published orthophoto. " + error.message);
@@ -120,6 +161,7 @@ function Explore() {
       })();
       return () => {
         controller.abort();
+        if (resetOnKey) target.removeEventListener("keydown", resetOnKey);
         if (map) {
           map.setTarget(undefined);
           map.dispose();
@@ -280,6 +322,8 @@ function Explore() {
             <div
               id="map-container"
               ref={mapContainerRef}
+              tabIndex={demoMode ? 0 : undefined}
+              aria-label={demoMode ? "Orthophoto map. Press 0 to reset view." : undefined}
               style={{ width: "100%", height: demoMode ? "calc(100vh - 190px)" : "100%" }}
             />
           ) : (
