@@ -79,8 +79,7 @@ const GeoTIFFMap = ({
           map.addLayer({ id: "grid-text", type: "symbol", source: "grid-labels",
             layout: { "text-field": ["get", "name"], "text-size": 12,
               "text-anchor": "center" },
-            paint: { "text-color": "#ffffff", "text-halo-color": "#333333",
-              "text-halo-width": 1 } });
+            paint: { "text-color": "#ffffff" } });
           const draw = new MapboxDraw({
             displayControlsDefault: false,
             controls: { line_string: true, trash: true },
@@ -88,6 +87,8 @@ const GeoTIFFMap = ({
           });
           drawRef.current = draw;
           map.addControl(draw);
+          // Match Hazel: plot labels render above the Draw polygon fills.
+          map.moveLayer("grid-text");
           map.addControl(new CustomControl(() =>
             draw.changeMode("select_polygons"), "Select plots"));
           map.addControl(new mapboxgl.FullscreenControl());
