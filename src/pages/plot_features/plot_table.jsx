@@ -88,6 +88,7 @@ const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
         align: "center",
         valueGetter: (params) => params.row.properties.name,
         flex: 1,
+        minWidth: 100,
         renderCell: (params) => {
           const isEditing = params.row.id === editingRowId;
           return isEditing ? (
@@ -139,14 +140,23 @@ const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
             <div
               style={{
                 display: "flex",
-                justifyContent: "space-between",
+                alignItems: "center",
+                gap: "4px",
                 width: "100%",
+                minWidth: 0,
               }}
             >
-              <span>{params.value}</span>
+              <span title={params.value} style={{
+                flex: "1 1 0",
+                minWidth: 0,
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              }}>{params.value}</span>
               <GridActionsCellItem
                 icon={<EditIcon />}
                 label="Edit"
+                sx={{ flexShrink: 0 }}
                 onClick={() =>
                   handleEditClick(params.row.id, params.row.properties.name)
                 }
