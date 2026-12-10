@@ -176,6 +176,7 @@ const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
           const value = params.row.properties.ndvi;
           return value !== null && value !== undefined ? value.toFixed(5) : "";
         },
+        minWidth: 100,
         flex: 1,
       },
       {
@@ -188,6 +189,7 @@ const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
           const value = params.row.properties.lai;
           return value !== null && value !== undefined ? value.toFixed(5) : "";
         },
+        minWidth: 100,
         flex: 1,
       },
       {
@@ -200,6 +202,7 @@ const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
           const value = params.row.properties.gli;
           return value !== null && value !== undefined ? value.toFixed(5) : "";
         },
+        minWidth: 100,
         flex: 1,
       },
       {
@@ -212,6 +215,7 @@ const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
           const value = params.row.properties.vari;
           return value !== null && value !== undefined ? value.toFixed(5) : "";
         },
+        minWidth: 100,
         flex: 1,
       },
     ],
