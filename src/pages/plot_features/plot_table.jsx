@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
+import { brapiRequest, csvRows, exportGeoJSON } from "../../utils/plotExport.mjs";
 import FileSaver from "file-saver";
 import {
   Box,
@@ -31,7 +32,7 @@ const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
     )
   );
   const [openDialog, setOpenDialog] = useState(false);
-  const [responseData, setResponseData] = useState("");
+  const responseData = brapiRequest(state);
   const [paginationModel, setPaginationModel] = useState({
     pageSize: 10,
     page: 0,
@@ -49,6 +50,7 @@ const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
   };
 
   const handleSaveClick = () => {
+    if (editValue.length > 256) return;
     const updated = rows.map(row => row.id === editingRowId
       ? { ...row, properties: { ...row.properties, name: editValue } } : row);
     setRows(updated);
@@ -105,6 +107,7 @@ const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
             >
               <TextField
                 value={editValue}
+                inputProps={{ maxLength: 256 }}
                 onChange={(e) => setEditValue(e.target.value)}
                 size="small"
                 onKeyDown={(e) => {
@@ -235,72 +238,39 @@ const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
     [rows, allColumns, state.analysis]
   );
 
-  const exportData = () => {
-    const body = [
-      {
-        studyName: `${state.field_features.lead_scientist}_${state.field_features.crop_type}`,
-        additionalInfo: {
-          features: state.features.features,
-          flight_id: state.flight_details.flight_id,
-          mission_start_time: state.flight_details.mission_start_time,
-        },
-        commonCropName: state.field_features.crop_type,
-        contacts: [{ name: state.field_features.lead_scientist }],
-      },
-    ];
-
-    const curlRequest = `curl "https://<your-brapi-instance>/brapi/v2/studies" -H "Content-Type: application/json" -H "Authorization: Bearer <login_token>" -H "Cookie: sgn_session_id=<login_token>; user_prefs=" -d '${JSON.stringify(
-      body
-    )}'`;
-    setResponseData(curlRequest);
-  };
-
   const exportTableAsCSV = () => {
-    const columnsToExport = columns.filter((col) => col.field !== "actions");
-    const headers = columnsToExport.map((col) => col.headerName).join(",");
-    const csvRows = rows.map((row) =>
-      columnsToExport
-        .map((col) => {
-          const value = col.valueGetter
-            ? col.valueGetter({ row })
-            : row[col.field];
-          return value !== undefined ? value : "";
-        })
-        .join(",")
-    );
-    const csvContent = [headers, ...csvRows].join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8" });
-    FileSaver.saveAs(blob, "plot_table.csv");
+    const columnsToExport = columns.filter(col => col.field !== "actions");
+    const content = csvRows([
+      columnsToExport.map(col => col.headerName),
+      ...rows.map(row => columnsToExport.map(col =>
+        col.valueGetter ? col.valueGetter({ row }) : row[col.field])),
+    ]);
+    FileSaver.saveAs(new Blob([content], { type: "text/csv;charset=utf-8" }), "plot_table.csv");
     handleClose();
   };
 
   const exportMetadataAsCSV = () => {
-    const fieldFeatures = Object.entries(state.field_features);
-    const csvRows = fieldFeatures.map(([key, val]) => `${key},${val}`);
-    const csvContent = csvRows.join("\n");
-    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8" });
-    FileSaver.saveAs(blob, "field_metadata.csv");
+    const content = csvRows(Object.entries(state.field_features));
+    FileSaver.saveAs(new Blob([content], { type: "text/csv;charset=utf-8" }), "field_metadata.csv");
     handleClose();
   };
 
   const exportShapefile = () => {
-    if (!state.features || state.features.features.length === 0) {
-      console.error("No features available to export");
-      return;
-    }
-    const blob = new Blob([JSON.stringify(state.features, null, 2)], {
-      type: "application/json",
+    if (!state.features?.features.length) return;
+    const blob = new Blob([JSON.stringify(exportGeoJSON(state), null, 2)], {
+      type: "application/geo+json",
     });
-    FileSaver.saveAs(blob, `${state.flight_details.flight_id}.geojson`);
+    FileSaver.saveAs(blob, state.flight_details.flight_id + ".geojson");
     handleClose();
-  };  
+  };
 
   const exportAll = () => {
     handleDownloadBrAPIRequest();
     exportTableAsCSV();
     exportMetadataAsCSV();
-    plotMapRef.current.exportPlotImages();
     exportShapefile();
+    plotMapRef.current?.exportPlotImages();
+    handleClose();
   };
 
   const handleDownloadBrAPIRequest = () => {
@@ -310,9 +280,6 @@ const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
     );
   };
 
-  useEffect(() => {
-    exportData();
-  }, [state]);
 
   return (
     <Box
@@ -334,7 +301,6 @@ const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
         </Box>
         <PSAFigmaButton
           text="Export Map and Data"
-          disabled={Boolean(state.analysis)}
           buttonType="LightButton"
           buttonSx={{ backgroundColor: "#516B42" }}
           textSx={{ color: "white" }}
@@ -357,14 +323,14 @@ const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
             },
           }}
         >
-          <MenuItem onClick={() => setOpenDialog(true)}>
+          <MenuItem onClick={() => { handleClose(); setOpenDialog(true); }}>
             EXPORT TABLE AS BRAPI REQUEST
           </MenuItem>
           <MenuItem onClick={exportTableAsCSV}>EXPORT TABLE AS CSV</MenuItem>
           <MenuItem onClick={exportMetadataAsCSV}>
             EXPORT METADATA AS CSV
           </MenuItem>
-          <MenuItem onClick={() => plotMapRef.current.exportPlotImages()}>
+          <MenuItem onClick={() => { handleClose(); plotMapRef.current?.exportPlotImages(); }}>
             EXPORT PLOT IMAGES
           </MenuItem>
           <MenuItem onClick={exportShapefile}>

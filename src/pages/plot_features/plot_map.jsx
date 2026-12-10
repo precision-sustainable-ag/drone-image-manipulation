@@ -19,6 +19,7 @@ import "mapbox-gl/dist/mapbox-gl.css";
 const PlotMap = forwardRef(({ apiOutput }, ref) => {
 
   const [isLoading, setIsLoading] = useState(false);
+  const exporting = useRef(false);
   const [flightDetails] = useState(apiOutput["flight_details"] || {});
 
   useImperativeHandle(ref, () => ({
@@ -92,32 +93,41 @@ const PlotMap = forwardRef(({ apiOutput }, ref) => {
   }, [flightDetails]);
 
   const exportPlotImages = async () => {
-    if (apiOutput.analysis || !mapRef.current || !apiOutput.features) return;
+    if (exporting.current || !apiOutput.features?.features.length) return;
+    exporting.current = true;
 
     try {
       setIsLoading(true);
 
       const response = await fetch(`${API_BASE_URL}/export-images`, {
         method: "POST",
+        credentials: "same-origin",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
           flight_id: apiOutput.flight_details.flight_id,
-          features: apiOutput.features.features,
+          features: apiOutput.features.features.map(f => ({
+            type: f.type, id: f.id, geometry: f.geometry,
+            properties: { id: f.properties.id, name: f.properties.name, plot_num: f.properties.plot_num },
+          })),
         }),
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(`Failed to export images: ${errorData.message}`);
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || errorData.message || `HTTP ${response.status}`);
       }
 
+      if (!response.headers.get("Content-Type")?.includes("application/zip")) {
+        throw new Error("Unexpected image archive response");
+      }
       const blob = await response.blob();
       saveAs(blob, "plot_images.zip");
     } catch (error) {
       alert("Error in exporting images " + error);
     } finally {
+      exporting.current = false;
       setIsLoading(false);
     }
   };
