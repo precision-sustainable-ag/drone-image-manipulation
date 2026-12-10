@@ -110,19 +110,9 @@ const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
                 inputProps={{ maxLength: 256 }}
                 onChange={(e) => setEditValue(e.target.value)}
                 size="small"
-                onKeyDown={(e) => {
-                  if (
-                    [
-                      "Space",
-                      "ArrowUp",
-                      "ArrowDown",
-                      "ArrowLeft",
-                      "ArrowRight",
-                    ].includes(e.key)
-                  ) {
-                    e.stopPropagation();
-                  }
-                }}
+                // Keep grid keyboard shortcuts out of the text editor.
+                // Do not prevent the browser's native text-entry behavior.
+                onKeyDown={(e) => e.stopPropagation()}
               />
               <div
                 style={{
