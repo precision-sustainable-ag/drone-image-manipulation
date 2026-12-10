@@ -3,7 +3,6 @@ import React, { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Box,
-  TextField,
   Typography,
   Backdrop,
   CircularProgress,
@@ -14,31 +13,51 @@ import { DatePicker } from "@mui/x-date-pickers/DatePicker";
 import "../../styles/App.css";
 import Header from "../../components/Header";
 import Footer from "../../components/Footer";
-import { fromLonLat } from "ol/proj";
+import { discoveryCoordinates, makeDiscoveryRequest } from "../../utils/missionDiscovery.mjs";
+import cc_field_details from "../../shared/cc_fields_2024.json";
+import srs_field_details from "../../shared/srs_fields_2024.json";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import MapboxDraw from "@mapbox/mapbox-gl-draw";
+import "@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css";
 import DrawRectangle from "mapbox-gl-draw-rectangle-mode";
 import MapboxGeocoder from "@mapbox/mapbox-gl-geocoder";
 import "@mapbox/mapbox-gl-geocoder/dist/mapbox-gl-geocoder.css";
 
+const atlasMode = import.meta.env.VITE_ATLAS_VIEWER_DEMO === "true";
+
 const FindMissions = () => {
   const navigate = useNavigate();
-  const cc_field_details = require("../../shared/cc_fields_2024.json");
-  const srs_field_details = require("../../shared/srs_fields_2024.json");
   const mapRef = useRef();
   const mapContainerRef = useRef();
+  const [mapError, setMapError] = useState("");
+  const [selectionError, setSelectionError] = useState("");
 
   useEffect(() => {
     const INITIAL_CENTER = [-78.99, 35.43];
     const INITIAL_ZOOM = 7;
-    mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
-
-    mapRef.current = new mapboxgl.Map({
-      container: mapContainerRef.current,
-      center: INITIAL_CENTER,
-      zoom: INITIAL_ZOOM,
-      style: "mapbox://styles/mapbox/satellite-streets-v12",
+    const token = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
+    if (!token?.startsWith("pk.")) {
+      setMapError("The discovery map requires an approved public Mapbox access token.");
+      return;
+    }
+    mapboxgl.accessToken = token;
+    setMapError("");
+    try {
+      mapRef.current = new mapboxgl.Map({
+        container: mapContainerRef.current,
+        center: INITIAL_CENTER,
+        zoom: INITIAL_ZOOM,
+        style: "mapbox://styles/mapbox/satellite-streets-v12",
+      });
+    } catch {
+      setMapError("Unable to initialize the discovery map.");
+      return;
+    }
+    const map = mapRef.current;
+    let loaded = false;
+    map.on("error", () => {
+      if (!loaded) setMapError("Unable to load the discovery map. Check map service access.");
     });
     mapRef.current.addControl(new mapboxgl.NavigationControl(), "top-left");
 
@@ -55,7 +74,9 @@ const FindMissions = () => {
     });
     mapRef.current.addControl(geocoder, "top");
 
-    mapRef.current.on("load", async () => {
+    mapRef.current.on("load", () => {
+      loaded = true;
+      setMapError("");
       const addFieldLayoutLayer = (
         field_data,
         name,
@@ -160,8 +181,7 @@ const FindMissions = () => {
       const draw = new MapboxDraw({
         displayControlsDefault: false,
         controls: {
-          rectangle: true,
-          polygon: true,
+            polygon: true,
           trash: true,
         },
         modes: {
@@ -170,53 +190,50 @@ const FindMissions = () => {
         },
       });
 
-      mapRef.current.on("draw.modechange", (event) => {
-        if (event.mode === "draw_polygon") {
-          const data = draw.getAll();
+      const syncSelection = () => {
+        const features = draw.getAll().features;
+        const coordinates = features.length === 1
+          ? discoveryCoordinates(features[0])
+          : [];
+        setCoordinates(coordinates);
+        setSelectionError(features.length && !coordinates.length
+          ? "Draw a nonempty rectangular selection." : "");
+      };
 
-          if (data.features.length > 1) {
-            // If more than one feature exists, delete the previous ones
-            draw.deleteAll();
-          }
-          draw.changeMode("draw_rectangle");
+      map.on("draw.modechange", (event) => {
+        if (event.mode === "draw_polygon") draw.changeMode("draw_rectangle");
+      });
+
+      map.on("draw.create", (event) => {
+        const id = event.features[0]?.id;
+        if (id != null) {
+          const previous = draw.getAll().features
+            .filter(feature => feature.id !== id)
+            .map(feature => feature.id);
+          if (previous.length) draw.delete(previous);
         }
+        syncSelection();
       });
-
-      mapRef.current.on("draw.create", (event) => {
-        setCoordinates([
-          event.features[0].geometry.coordinates[0].map((coord) =>
-            fromLonLat(coord)
-          ),
-        ]);
-      });
+      map.on("draw.update", syncSelection);
+      map.on("draw.delete", syncSelection);
       mapRef.current.addControl(draw);
     });
 
     return () => {
-      mapRef.current.remove();
+      map.remove();
+      mapRef.current = null;
     };
-  }, [srs_field_details, cc_field_details]);
+  }, []);
 
-  const [startDate, setStartDate] = useState();
-  const [endDate, setEndDate] = useState();
+  const [startDate, setStartDate] = useState(null);
+  const [endDate, setEndDate] = useState(null);
   const [coordinates, setCoordinates] = useState([]);
   const [isLoading, setIsLoading] = useState(false);
 
-  const buttonClick = async () => {
-    if (!startDate || !endDate || coordinates.length === 0) {
-      alert("Select a date range and draw the grid");
-      return;
-    }
-    if (new Date(startDate).getTime() > new Date(endDate).getTime()) {
-      alert("End date needs to be after the start date");
-      return;
-    }
+  const requestJson = makeDiscoveryRequest(startDate, endDate, coordinates, atlasMode);
 
-    const requestJson = {
-      start_date: startDate,
-      end_date: endDate,
-      polygon_coordinates: coordinates,
-    };
+  const buttonClick = async () => {
+    if (!requestJson || isLoading) return;
 
     try {
       setIsLoading(true);
@@ -224,6 +241,7 @@ const FindMissions = () => {
         API_BASE_URL + "/flight-list",
         {
           method: "POST",
+          credentials: "same-origin",
           headers: {
             "Content-Type": "application/json",
           },
@@ -231,6 +249,7 @@ const FindMissions = () => {
         }
       );
 
+      if (!response.ok) throw new Error("Flight discovery failed");
       const data = await response.json();
 
       if (data.flights && Object.keys(data.flights).length > 0) {
@@ -238,8 +257,7 @@ const FindMissions = () => {
       } else {
         alert("No flights found for the selected options");
       }
-    } catch (error) {
-      console.log(error);
+    } catch {
       alert("Error in fetching flights");
     } finally {
       setIsLoading(false);
@@ -291,8 +309,7 @@ const FindMissions = () => {
           <LocalizationProvider dateAdapter={AdapterDayjs}>
             <div style={{ display: "flex", gap: "10px", marginTop: "10px" }}>
               <DatePicker
-                required
-                renderInput={(props) => <TextField {...props} />}
+                slotProps={{ textField: { required: true } }}
                 label="Start Date"
                 value={startDate}
                 onChange={(newValue) => {
@@ -300,8 +317,7 @@ const FindMissions = () => {
                 }}
               />
               <DatePicker
-                required
-                renderInput={(props) => <TextField {...props} />}
+                slotProps={{ textField: { required: true } }}
                 label="End Date"
                 value={endDate}
                 onChange={(newValue) => {
@@ -310,6 +326,11 @@ const FindMissions = () => {
               />
             </div>
           </LocalizationProvider>
+          {mapError && <Typography role="alert" color="error" sx={{ mt: 2 }}>{mapError}</Typography>}
+          {selectionError && <Typography role="alert" color="error" sx={{ mt: 2 }}>{selectionError}</Typography>}
+          {startDate?.isValid() && endDate?.isValid() &&
+            startDate.format("YYYY-MM-DD") > endDate.format("YYYY-MM-DD") &&
+            <Typography role="alert" color="error" sx={{ mt: 2 }}>End date must not precede start date.</Typography>}
         </Box>
 
         <Box
@@ -331,7 +352,7 @@ const FindMissions = () => {
 
       <Footer
         nextFunc={buttonClick}
-        nextDisabled={!startDate || !endDate || coordinates.length === 0}
+        nextDisabled={!requestJson || isLoading}
       />
 
       <Backdrop

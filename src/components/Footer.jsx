@@ -33,6 +33,7 @@ const Footer = ({ prevFunc, prevDisabled, nextFunc, nextDisabled }) => {
               : { backgroundColor: "#959595" }
           }
           textSx={{ color: "white" }}
+          disabled={Boolean(prevDisabled)}
           onClick={prevFunc}
         />
       ) : (
@@ -51,6 +52,7 @@ const Footer = ({ prevFunc, prevDisabled, nextFunc, nextDisabled }) => {
               : { backgroundColor: "#959595" }
           }
           textSx={{ color: "white" }}
+          disabled={Boolean(nextDisabled)}
           onClick={nextFunc}
         />
       ) : (
