@@ -1,4 +1,4 @@
-import { API_BASE_URL, TILER_BASE_URL } from "../../config/viewer";
+import { TILER_BASE_URL } from "../../config/viewer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { Box, Button, Divider, Typography } from "@mui/material";
@@ -36,38 +36,11 @@ function Explore() {
   const measuring = measurement.phase === "armed" || measurement.phase === "drawing";
   const distance = measurement.meters;
 
-  // const INITIAL_CENTER = [-78.99, 35.43];
-  // const INITIAL_ZOOM = 7;
-  const [catalog, setCatalog] = useState(null);
-  const [catalogError, setCatalogError] = useState("");
-  const flightList = useMemo(() => {
-    return Object.values(state || catalog || {});
-  }, [state, catalog]);
+  const flightList = useMemo(() => Object.values(state || {}), [state]);
 
   useEffect(() => {
-    if (!demoMode || state) return;
-    const controller = new AbortController();
-    (async () => {
-      try {
-        const response = await fetch(API_BASE_URL + "/flight-list", {
-          signal: controller.signal,
-          credentials: "same-origin",
-        });
-        if (!response.ok) throw new Error("HTTP " + response.status);
-        const data = await response.json();
-        if (controller.signal.aborted) return;
-        setCatalog(data.flights || {});
-        if (!Object.keys(data.flights || {}).length) {
-          setCatalogError("No published flights are available.");
-        }
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          setCatalogError("Unable to load published flights. " + error.message);
-        }
-      }
-    })();
-    return () => controller.abort();
-  }, [state]);
+    if (!state) navigate("/", { replace: true });
+  }, [state, navigate]);
   const [flightDetails, setFlightDetails] = useState("");
   const [mapError, setMapError] = useState("");
   const [filteredFlights, setFilteredFlights] = useState(flightList);
@@ -298,8 +271,6 @@ function Explore() {
           >
             Flights
           </Typography>
-
-          {catalogError && <Typography role="alert" sx={{ p: 2 }}>{catalogError}</Typography>}
 
           <FlightFilters
             flightList={flightList}
