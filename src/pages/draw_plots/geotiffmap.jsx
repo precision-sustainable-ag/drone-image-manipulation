@@ -1,299 +1,163 @@
-import { API_BASE_URL, TILER_BASE_URL } from "../../config/viewer";
+import { TILER_BASE_URL } from "../../config/viewer";
 import React, { useEffect, useRef, useState } from "react";
-import { Box } from "@mui/material";
+import { Box, Typography } from "@mui/material";
 import "../../styles/App.css";
 import mapboxgl from "mapbox-gl";
 import "mapbox-gl/dist/mapbox-gl.css";
 import MapboxDraw from "@mapbox/mapbox-gl-draw";
-import DrawRectangle from "mapbox-gl-draw-rectangle-mode";
-import { createGrid, reorderGrid } from "../../utils/mapUtils";
+import "@mapbox/mapbox-gl-draw/dist/mapbox-gl-draw.css";
+import { makePlotGrid, validBaseline } from "../../utils/plotGrid.mjs";
 import { CustomControl } from "../../components/MapControls";
 import SelectPolygonsMode from "../../components/SelectPolygonsMode";
 
-// TODO: Change the default EPSG:3857 projection to EPSG:4326
 const GeoTIFFMap = ({
-  gridCols,
-  gridRows,
-  plotLength,
-  plotWidth,
-  lengthAlleywaySize,
-  widthAlleywaySize,
-  flightDetails,
-  walkPattern,
-  walkStartLocation,
-  setCoordinateFeatures,
-  uploadedGeojson
+  gridCols, gridRows, plotLength, plotWidth, lengthAlleywaySize,
+  widthAlleywaySize, flightDetails, walkPattern, walkStartLocation,
+  setCoordinateFeatures, uploadedGeojson,
 }) => {
-  const mapRef = useRef();
-  const mapContainerRef = useRef();
-  const drawRef = useRef();
-  const [baseline, setBaseLine] = useState([]);
+  const mapRef = useRef(null);
+  const mapContainerRef = useRef(null);
+  const drawRef = useRef(null);
+  const [baseline, setBaseline] = useState(null);
+  const [ready, setReady] = useState(false);
+  const [mapError, setMapError] = useState("");
+  const [gridError, setGridError] = useState("");
 
-  const handleDrawCreate = (event) => {
-    const line = event.features[0].geometry.coordinates;
-    if (line.length !== 2) {
-      console.error("LineString must have exactly two points.");
-      drawRef.current.delete(event.features[0].id);
-      return;
-    }
-    setBaseLine(line);
-    drawRef.current.deleteAll();
+  // The draw collection is the authoritative geometry, not its highlighting.
+  const publish = () => {
+    const collection = drawRef.current.getAll();
+    const plots = { type: "FeatureCollection", features: collection.features
+      .filter(feature => feature.geometry.type === "Polygon" &&
+        feature.properties?.name !== "selection-rectangle") };
+    setCoordinateFeatures(plots);
+    mapRef.current.getSource("grid-labels")?.setData(plots);
   };
-
-  const handleModeChange = (event) => {
-    if (event.mode === "draw_line_string") {
-      // const data = drawRef.current.getAll();
-      // if (data.features.length > 1) {
-      //   drawRef.current.deleteAll();
-      // }
-      drawRef.current.changeMode("draw_line_string");
-    }
-  };
-
-  const handleDrawUpdateAndDelete = (event) => {
-    setCoordinateFeatures(drawRef.current.getAll());
-    updateLabels();
-  };
-
-  const updateLabels = () => {
-    if (mapRef.current.getSource("grid-labels")) {
-      mapRef.current.removeLayer("grid-text");
-      mapRef.current.removeSource("grid-labels");
-    }
-    
-    mapRef.current.addSource("grid-labels",{
-        type: "geojson",
-        data: drawRef.current.getAll(),
-      });
-    
-    mapRef.current.addLayer({
-      id: "grid-text",
-      type: "symbol",
-      source: "grid-labels",
-      layout: {
-        "text-field": ["get", "name"],
-        "text-size": 12,
-        "text-anchor": "center",
-      },
-      paint: {
-        "text-color": "#ffffff",
-      },
-    });
-  }
 
   useEffect(() => {
-    if (!flightDetails) return;
-
-    mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
-
-    mapRef.current = new mapboxgl.Map({
-      container: mapContainerRef.current,
-      style: {
-        version: 8,
-        sources: {},
-        layers: [],
-        glyphs: "mapbox://fonts/mapbox/{fontstack}/{range}.pbf",
-      },
-    });
-    mapRef.current.addControl(new mapboxgl.NavigationControl(), "top-left");
-
-    mapRef.current.on("load", async () => {
-      const response = await fetch(
-        `${TILER_BASE_URL}/metadata/${flightDetails.cog_path}`
-        // `${API_BASE_URL}/data/metadata/${flightDetails.cog_path}`
-      );
-      if (!response.ok) {
-        throw new Error("Failed to fetch metadata");
-      }
-      const metadata = await response.json();
-
-      mapRef.current.addSource("cog-source", {
-        type: "raster",
-        tiles: [
-          `${TILER_BASE_URL}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?` +
-          // `${API_BASE_URL}/data/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?` +
-            `url=${metadata.url}` +
-            `&format=png` +
-            `&bidx=1&bidx=2&bidx=3` + // Specify RGB bands
-            `&resampling=bilinear`, // Use bilinear resampling for better quality
-        ],
-        tileSize: 256,
-        minzoom: metadata.minzoom,
-        maxzoom: metadata.maxzoom,
-        bounds: metadata.geographic_bounds,
+    if (!flightDetails?.flight_id) return;
+    const controller = new AbortController();
+    let map;
+    setReady(false);
+    setBaseline(null);
+    setMapError("");
+    setGridError("");
+    setCoordinateFeatures({ type: "FeatureCollection", features: [] });
+    const rasterBase = TILER_BASE_URL + "/flights/" +
+      encodeURIComponent(flightDetails.flight_id) + "/orthophoto";
+    try {
+      mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
+      map = new mapboxgl.Map({
+        container: mapContainerRef.current,
+        style: { version: 8, sources: {}, layers: [],
+          glyphs: "mapbox://fonts/mapbox/{fontstack}/{range}.pbf" },
+        pitchWithRotate: false,
+        renderWorldCopies: false,
       });
-
-      mapRef.current.addLayer({
-        id: "cog-layer",
-        type: "raster",
-        source: "cog-source",
-        paint: {
-          "raster-opacity": 1,
-        },
-      });
-
-      // Fit map to bounds
-      mapRef.current.fitBounds(metadata.geographic_bounds, {
-        padding: 50,
-        duration: 1000,
-      });
-
-      // Set minimum and maximum zoom based on the bounds
-      const minZoom = Math.log2(
-        360 / (metadata.geographic_bounds[2] - metadata.geographic_bounds[0])
-      );
-      mapRef.current.setMinZoom(minZoom);
-      mapRef.current.setMaxZoom(metadata.maxzoom);
-
-      const draw = new MapboxDraw({
-        displayControlsDefault: false,
-        controls: {
-          line_string: true,
-          polygon: true,
-          trash: true,
-        },
-        modes: {
-          ...MapboxDraw.modes,
-          draw_rectangle: DrawRectangle,
-          select_polygons: SelectPolygonsMode
-        },
-      });
-      drawRef.current = draw;
-      mapRef.current.addControl(draw);
-
-      const onClick = () => {
-        drawRef.current.changeMode("select_polygons", drawRef.current.getAll());
-      }
-
-      mapRef.current.addControl(new CustomControl(onClick, "Select plots"));
-      mapRef.current.addControl(new mapboxgl.FullscreenControl());
-
-      mapRef.current.on("draw.create", handleDrawCreate);
-      mapRef.current.on("draw.modechange", handleModeChange);
-      mapRef.current.on("draw.update", handleDrawUpdateAndDelete);
-      mapRef.current.on("draw.delete", handleDrawUpdateAndDelete);
-    });
-
-    return () => {
-      if (mapRef.current) {
-        mapRef.current.off("draw.create", handleDrawCreate);
-        mapRef.current.off("draw.modechange", handleModeChange);
-        mapRef.current.off("draw.update", handleDrawUpdateAndDelete);
-        mapRef.current.off("draw.delete", handleDrawUpdateAndDelete);
-        mapRef.current.remove();
-      }
-    };
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [flightDetails]);
-
-  useEffect(() => {
-    if (baseline.length === 2 && mapRef.current && drawRef.current) {
-      try {
-        const gridCells = createGrid(
-          baseline,
-          gridCols,
-          gridRows,
-          plotLength,
-          plotWidth,
-          lengthAlleywaySize,
-          widthAlleywaySize
-        );
-
-        drawRef.current.deleteAll();
-
-        if (gridCells.length < 1) {
-          console.log("Error in generating grid. Please try again.");
-          return;
-        }
-
-        const orderedGrid = reorderGrid(
-          gridCells,
-          gridRows,
-          gridCols,
-          walkPattern,
-          walkStartLocation
-        );
-
-        orderedGrid.forEach((cell, index) => {
-          drawRef.current.add({
-            type: "Feature",
-            geometry: {
-              type: "Polygon",
-              coordinates: [cell],
-            },
-            properties: {
-              id: `grid-cell-${index}`,
-              name: `Plot ${index + 1}`,
-              plot_num: index + 1,
-            },
+      mapRef.current = map;
+      map.addControl(new mapboxgl.NavigationControl(), "top-left");
+      map.on("load", async () => {
+        try {
+          const response = await fetch(rasterBase + "/metadata", {
+            signal: controller.signal, credentials: "same-origin",
           });
-        });
-        handleDrawUpdateAndDelete();
-      } catch (error) {
-        console.error("Grid generation error:", error);
-      }
+          if (!response.ok) throw new Error("Orthophoto metadata unavailable");
+          const metadata = await response.json();
+          if (controller.signal.aborted) return;
+          map.addSource("cog-source", {
+            type: "raster",
+            tiles: [rasterBase + "/tiles/{z}/{x}/{y}.png"],
+            tileSize: 256, minzoom: metadata.minzoom, maxzoom: metadata.maxzoom,
+            bounds: metadata.geographic_bounds,
+          });
+          map.addLayer({ id: "cog-layer", type: "raster", source: "cog-source",
+            paint: { "raster-opacity": 1, "raster-resampling": "linear" } });
+          map.setMaxZoom(metadata.maxzoom);
+          map.fitBounds(metadata.geographic_bounds, { padding: 50, duration: 0 });
+          map.setMinZoom(Math.min(map.getZoom(), metadata.minzoom));
+          map.addSource("grid-labels", { type: "geojson",
+            data: { type: "FeatureCollection", features: [] } });
+          map.addLayer({ id: "grid-text", type: "symbol", source: "grid-labels",
+            layout: { "text-field": ["get", "name"], "text-size": 12,
+              "text-anchor": "center" },
+            paint: { "text-color": "#ffffff", "text-halo-color": "#333333",
+              "text-halo-width": 1 } });
+          const draw = new MapboxDraw({
+            displayControlsDefault: false,
+            controls: { line_string: true, trash: true },
+            modes: { ...MapboxDraw.modes, select_polygons: SelectPolygonsMode },
+          });
+          drawRef.current = draw;
+          map.addControl(draw);
+          map.addControl(new CustomControl(() =>
+            draw.changeMode("select_polygons"), "Select plots"));
+          map.addControl(new mapboxgl.FullscreenControl());
+          map.on("draw.create", event => {
+            const feature = event.features[0];
+            if (feature?.geometry?.type !== "LineString" ||
+                !validBaseline(feature.geometry.coordinates)) {
+              if (feature?.id != null) draw.delete(feature.id);
+              setGridError("Draw a baseline using exactly two distinct points.");
+              return;
+            }
+            setGridError("");
+            draw.delete(feature.id);
+            setBaseline(feature.geometry.coordinates);
+          });
+          const onEdit = () => {
+            // Do not silently resurrect deleted or manually edited plots.
+            setBaseline(null);
+            publish();
+          };
+          map.on("draw.update", onEdit);
+          map.on("draw.delete", onEdit);
+          setReady(true);
+        } catch (error) {
+          if (!controller.signal.aborted) setMapError("Unable to load the published orthophoto or drawing controls.");
+        }
+      });
+    } catch {
+      setMapError("Unable to initialize the grid map.");
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [baseline, gridCols, gridRows, plotLength, plotWidth, lengthAlleywaySize, widthAlleywaySize, walkPattern, walkStartLocation]);
+    return () => {
+      controller.abort();
+      if (map) map.remove();
+      mapRef.current = null;
+      drawRef.current = null;
+    };
+  }, [flightDetails, setCoordinateFeatures]);
 
   useEffect(() => {
-    if (!uploadedGeojson || !mapRef.current || !drawRef.current) return;
-
-    // Ensure uploadedGeojson is a FeatureCollection with features array
-    if (
-      uploadedGeojson.type !== "FeatureCollection" ||
-      !Array.isArray(uploadedGeojson.features)
-    ) {
-      console.error("Invalid GeoJSON format:", uploadedGeojson);
-      return;
+    if (!ready || !baseline || !drawRef.current) return;
+    try {
+      const grid = makePlotGrid(baseline, gridCols, gridRows, plotLength,
+        plotWidth, lengthAlleywaySize, widthAlleywaySize, walkPattern, walkStartLocation);
+      drawRef.current.set(grid);
+      setGridError("");
+    } catch (error) {
+      drawRef.current.deleteAll();
+      setGridError(error.message || "Unable to create grid.");
     }
+    publish();
+  }, [ready, baseline, gridCols, gridRows, plotLength, plotWidth,
+      lengthAlleywaySize, widthAlleywaySize, walkPattern, walkStartLocation]);
 
-    setBaseLine([]);
-    drawRef.current.deleteAll();
+  useEffect(() => {
+    if (!ready || !uploadedGeojson || !drawRef.current) return;
+    setBaseline(null);
+    drawRef.current.set(uploadedGeojson);
+    setGridError("");
+    publish();
+  }, [ready, uploadedGeojson]);
 
-    uploadedGeojson.features.forEach(({ type, geometry, properties }) => {
-      if (!geometry || !properties) {
-        console.warn("Skipping invalid feature:", {
-          type,
-          geometry,
-          properties,
-        });
-        return;
-      }
-
-      /**
-       * Reconstruct each GeoJSON feature by retaining only the 'id', 'name', and 'plot_num' properties.
-       * The 'geometry' is preserved as is.
-       */
-      drawRef.current.add({
-        type,
-        geometry,
-        properties: {
-          id: properties.id,
-          name: properties.name,
-          plot_num: properties.plot_num,
-        },
-      });
-    });
-
-    handleDrawUpdateAndDelete();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uploadedGeojson]);
-  
   return (
-    <Box
-      style={{
-        width: "100%",
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-      }}
-    >
-      <div
-        id="map-container"
-        ref={mapContainerRef}
-        style={{ width: "100%", height: "100%" }}
-      />
+    <Box sx={{ width: "100%", height: "100%", display: "flex",
+      flexDirection: "column", position: "relative" }}>
+      {(mapError || gridError) && <Typography role="alert" color="error"
+        sx={{ position: "absolute", top: 8, left: "15%", zIndex: 10, bgcolor: "white", p: 1 }}>
+        {mapError || gridError}
+      </Typography>}
+      <div id="map-container" ref={mapContainerRef}
+        style={{ width: "100%", height: "calc(100vh - 159px)" }} />
     </Box>
   );
 };

@@ -1,4 +1,4 @@
-import geoUtils from "./geoUtils";
+import geoUtils from "./geoUtils.js";
 
 /**
  * Generates a grid of plot coordinates based on a given baseline and specified dimensions.

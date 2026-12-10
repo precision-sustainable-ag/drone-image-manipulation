@@ -2,8 +2,8 @@ import { Control } from "ol/control";
 import ReactDOMServer from "react-dom/server"
 import PolylineOutlinedIcon from '@mui/icons-material/PolylineOutlined';
 
-const leftRotate = require("../assets/images/rotate-left.png");
-const rightRotate = require("../assets/images/rotate-right.png");
+import leftRotate from "../assets/images/rotate-left.png";
+import rightRotate from "../assets/images/rotate-right.png";
 
 export class RotateMap extends Control {
   constructor(options) {
