@@ -16,6 +16,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import { AdapterDayjs } from "@mui/x-date-pickers/AdapterDayjs";
 import { LocalizationProvider } from "@mui/x-date-pickers/LocalizationProvider";
 import { DatePicker } from "@mui/x-date-pickers/DatePicker";
+import { studyDates } from "../../utils/plotGrid.mjs";
 
 const modalStyle = {
   position: "absolute",
@@ -38,8 +39,7 @@ const FieldFeatureModal = ({ setFieldFeatures }) => {
     setFieldFeatures({
       crop_type: cropType,
       lead_scientist: leadScientist,
-      planting_date: plantingDate,
-      harvest_date: plantingDate,
+      ...studyDates(plantingDate, harvestDate),
       insect_data_collected: insectCollected,
       insect_data_desc: insectDataDetails,
       disease_data_collected: diseaseCollected,
@@ -51,8 +51,8 @@ const FieldFeatureModal = ({ setFieldFeatures }) => {
 
   const [cropType, setCropType] = useState();
   const [leadScientist, setLeadScientist] = useState();
-  const [plantingDate, setPlantingDate] = useState();
-  const [harvestDate, setHarvestDate] = useState();
+  const [plantingDate, setPlantingDate] = useState(null);
+  const [harvestDate, setHarvestDate] = useState(null);
   const [insectCollected, setInsectCollected] = useState();
   const [showInsectTextField, setInsectTextField] = useState(false);
   const [insectDataDetails, setInsectDataDetails] = useState();
@@ -126,7 +126,7 @@ const FieldFeatureModal = ({ setFieldFeatures }) => {
                 label="Planting Date"
                 value={plantingDate}
                 onChange={(newValue) => {
-                  setPlantingDate(newValue.toString());
+                  setPlantingDate(newValue);
                 }}
                 sx={{ mb: 1 }}
               />
@@ -178,7 +178,7 @@ const FieldFeatureModal = ({ setFieldFeatures }) => {
                 label="Harvest Date"
                 value={harvestDate}
                 onChange={(newValue) => {
-                  setHarvestDate(newValue.toString());
+                  setHarvestDate(newValue);
                 }}
                 sx={{ mt: 2 }}
               />

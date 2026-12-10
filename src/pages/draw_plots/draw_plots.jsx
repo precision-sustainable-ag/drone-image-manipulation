@@ -1,6 +1,6 @@
 import { API_BASE_URL } from "../../config/viewer";
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import axios from "axios";
 import {
   Box,
@@ -21,6 +21,9 @@ import FieldFeatureModal from "./field_features_modal";
 import Header from "../../components/Header";
 import Footer from "../../components/Footer";
 import FlightAccordion from "../../components/FlightAccordion";
+import { normalizeImportedGrid, validGridSettings } from "../../utils/plotGrid.mjs";
+
+const atlasMode = import.meta.env.VITE_ATLAS_VIEWER_DEMO === "true";
 
 function DrawPlots() {
   const { state } = useLocation();
@@ -43,17 +46,18 @@ function DrawPlots() {
 
   const [coordinateFeatures, setCoordinateFeatures] = useState({});
   const [uploadedGeojson, setUploadedGeojson] = useState(null);
+  const [importError, setImportError] = useState("");
   const [loading, setLoading] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
   const [respData, setRespData] = useState(null);
 
   const handleGridColsChange = (event) => {
-    const newCols = parseInt(event.target.value, 10);
+    const newCols = event.target.value === "" ? "" : Number(event.target.value);
     setGridCols(newCols);
   };
 
   const handleGridRowsChange = (event) => {
-    const newRows = parseInt(event.target.value, 10);
+    const newRows = event.target.value === "" ? "" : Number(event.target.value);
     setGridRows(newRows);
   };
 
@@ -81,24 +85,26 @@ function DrawPlots() {
     setFieldFeatures(newData);
   };
 
-  const handleCoordinateFeaturesUpdate = (newData) => {
-    setCoordinateFeatures(newData);
-  };
-
   const handleFileUpload = (event) => {
-    console.log(event);
     const file = event.target.files[0];
+    event.target.value = "";
     if (!file) return;
+    setImportError("");
+    if (file.size > 10 * 1024 * 1024) {
+      setImportError("GeoJSON file exceeds the 10 MiB import limit.");
+      return;
+    }
 
     const reader = new FileReader();
     reader.onload = (e) => {
       try {
         const geojson = JSON.parse(e.target.result);
-        setUploadedGeojson(geojson);
+        setUploadedGeojson(normalizeImportedGrid(geojson));
       } catch (error) {
-        console.error("Invalid GeoJSON file:", error);
+        setImportError(error.message || "Invalid GeoJSON file.");
       }
     };
+    reader.onerror = () => setImportError("Unable to read GeoJSON file.");
     reader.readAsText(file);
   };
 
@@ -121,6 +127,8 @@ function DrawPlots() {
   };
 
   const sendGrid = async () => {
+    // Atlas scientific analysis is enabled in the next implementation increment.
+    if (atlasMode) return;
     // TODO: error handling, loading modal
     // TODO: sending field features
     if (
@@ -209,6 +217,11 @@ function DrawPlots() {
     }
   }, [isSubmitted, respData, navigate]);
 
+  if (!state?.flightDetails) return <Navigate to="/" replace />;
+
+  const settingsValid = validGridSettings(gridCols, gridRows, plotLength, plotWidth,
+    lengthAlleywaySize, widthAlleywaySize);
+
   return (
     <Box
       style={{
@@ -250,19 +263,17 @@ function DrawPlots() {
             Create your grid
           </Typography>
           <Typography variant="body1" gutterBottom align="left">
-            First, set your grid dimensions, and data collection method. Next,
-            hit “Draw” and click and drag on the map to place your grid.
+            First, set your grid dimensions and data collection method. Click the line tool in the map’s upper-right corner. Click the starting corner, then double-click a second point along the first row to set its direction.
           </Typography>
           <Typography variant="body1" align="left">
             Rotate the map view using one of these methods:
           </Typography>
           <Box component="ul" sx={{ pl: 2, margin: 0 }}>
             <Typography component="li" variant="body1">
-              Click the rotation buttons in the top-left corner of the map to
-              rotate in 5-degree increments.
+              Click the compass in the top-left corner to reset north-up.
             </Typography>
             <Typography component="li" variant="body1">
-              Hold Shift + drag with your mouse for precise rotation control.
+              Right-click and drag horizontally to rotate the map.
             </Typography>
           </Box>
 
@@ -369,6 +380,9 @@ function DrawPlots() {
               />
             </Box>
 
+            {!settingsValid && <Typography color="error" role="alert">
+              Use positive whole row and column counts (up to 10,000 plots), positive plot dimensions and nonnegative alley widths.
+            </Typography>}
             <Typography variant="body1" align="left">
               What is your data collection method?
             </Typography>
@@ -429,9 +443,10 @@ function DrawPlots() {
                   "&:hover": { textDecoration: "underline" },
                 }}
               >
-                + Upload shape file
+                + Upload shape file (GeoJSON)
               </Button>
             </label>
+            {importError && <Typography color="error" role="alert">{importError}</Typography>}
           </Box>
         </Box>
 
@@ -456,7 +471,7 @@ function DrawPlots() {
             flightDetails={state.flightDetails}
             walkPattern={walkPattern}
             walkStartLocation={walkStartLocation}
-            setCoordinateFeatures={handleCoordinateFeaturesUpdate}
+            setCoordinateFeatures={setCoordinateFeatures}
             uploadedGeojson={uploadedGeojson}
           />
         </Box>
@@ -469,6 +484,7 @@ function DrawPlots() {
         }}
         nextFunc={sendGrid}
         nextDisabled={
+          atlasMode || loading || !settingsValid ||
           [null, undefined, ""].includes(fieldFeatures["crop_type"]) ||
           [null, undefined, ""].includes(fieldFeatures["lead_scientist"]) ||
           !coordinateFeatures.features ||

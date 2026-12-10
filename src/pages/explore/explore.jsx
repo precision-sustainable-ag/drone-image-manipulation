@@ -33,10 +33,12 @@ function Explore() {
   }, [state, navigate]);
   const [flightDetails, setFlightDetails] = useState("");
   const [mapError, setMapError] = useState("");
+  const [mapReady, setMapReady] = useState(false);
   const [filteredFlights, setFilteredFlights] = useState(flightList);
 
   const handleFlightDetailsUpdate = (newFlightDetails) => {
     setMapError("");
+    if (newFlightDetails !== flightDetails) setMapReady(false);
     setFlightDetails(newFlightDetails);
   };
 
@@ -89,6 +91,7 @@ function Explore() {
             padding: [40, 40, 40, 40],
             maxZoom: metadata.maxzoom,
           });
+          setMapReady(true);
         } catch (error) {
           if (!controller.signal.aborted) {
             setMapError("Unable to load the published orthophoto. " + error.message);
@@ -160,6 +163,7 @@ function Explore() {
           duration: 0,
         });
         map.setMinZoom(Math.min(map.getZoom(), metadata.minzoom));
+        setMapReady(true);
       } catch (error) {
         if (!controller.signal.aborted) {
           setMapError("Unable to load the published orthophoto.");
@@ -274,12 +278,12 @@ function Explore() {
           navigate("/");
         }}
         nextFunc={() => {
-          if (demoMode || flightDetails?.view_only || !flightDetails) return;
+          if (!flightDetails || !mapReady || (!demoMode && flightDetails.view_only)) return;
           navigate("/draw-plots", {
             state: { flightDetails, flightList },
           });
         }}
-        nextDisabled={demoMode || flightDetails?.view_only || !flightDetails}
+        nextDisabled={!flightDetails || !mapReady || (!demoMode && flightDetails.view_only)}
       />
     </Box>
   );
