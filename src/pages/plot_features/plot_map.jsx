@@ -19,6 +19,7 @@ import "mapbox-gl/dist/mapbox-gl.css";
 const PlotMap = forwardRef(({ apiOutput }, ref) => {
 
   const [isLoading, setIsLoading] = useState(false);
+  const exporting = useRef(false);
   const [flightDetails] = useState(apiOutput["flight_details"] || {});
 
   useImperativeHandle(ref, () => ({
@@ -27,148 +28,117 @@ const PlotMap = forwardRef(({ apiOutput }, ref) => {
 
   const mapRef = useRef();
   const mapContainerRef = useRef();
+  const featuresRef = useRef(apiOutput.features);
+  const [mapError, setMapError] = useState("");
+  useEffect(() => {
+    featuresRef.current = apiOutput.features;
+    mapRef.current?.getSource("grids")?.setData(apiOutput.features);
+  }, [apiOutput.features]);
 
   useEffect(() => {
-    if (!flightDetails) return;
-
-    mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
-
-    mapRef.current = new mapboxgl.Map({
-      container: mapContainerRef.current,
-      style: {
-        version: 8,
-        sources: {},
-        layers: [],
-        glyphs: "mapbox://fonts/mapbox/{fontstack}/{range}.pbf",
-      },
-    });
-    mapRef.current.addControl(new mapboxgl.NavigationControl(), "top-left");
-
-    mapRef.current.on("load", async () => {
-      const response = await fetch(
-        `${TILER_BASE_URL}/metadata/${flightDetails.cog_path}`
-        //`${API_BASE_URL}/data/metadata/${flightDetails.cog_path}`
-      );
-      if (!response.ok) {
-        throw new Error("Failed to fetch metadata");
-      }
-      const metadata = await response.json();
-
-      mapRef.current.addSource("cog-source", {
-        type: "raster",
-        tiles: [
-          `${TILER_BASE_URL}/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?` +
-          // `${API_BASE_URL}/data/cog/tiles/WebMercatorQuad/{z}/{x}/{y}?` +
-            `url=${metadata.url}` +
-            `&format=png` +
-            `&bidx=1&bidx=2&bidx=3` + // Specify RGB bands
-            `&resampling=bilinear`, // Use bilinear resampling for better quality
-        ],
-        tileSize: 256,
-        minzoom: metadata.minzoom,
-        maxzoom: metadata.maxzoom,
-        bounds: metadata.geographic_bounds,
+    if (!flightDetails?.flight_id) return;
+    const controller = new AbortController();
+    let map;
+    setMapError("");
+    const rasterBase = TILER_BASE_URL + "/flights/" +
+      encodeURIComponent(flightDetails.flight_id) + "/orthophoto";
+    try {
+      mapboxgl.accessToken = import.meta.env.VITE_MAPBOX_ACCESS_TOKEN;
+      map = new mapboxgl.Map({
+        container: mapContainerRef.current,
+        style: { version: 8, sources: {}, layers: [],
+          glyphs: "mapbox://fonts/mapbox/{fontstack}/{range}.pbf" },
+        pitchWithRotate: false,
+        renderWorldCopies: false,
       });
-
-      mapRef.current.addLayer({
-        id: "cog-layer",
-        type: "raster",
-        source: "cog-source",
-        paint: {
-          "raster-opacity": 1,
-        },
+      mapRef.current = map;
+      map.addControl(new mapboxgl.NavigationControl(), "top-left");
+      map.on("load", async () => {
+        try {
+          const response = await fetch(rasterBase + "/metadata", {
+            signal: controller.signal, credentials: "same-origin",
+          });
+          if (!response.ok) throw new Error("Orthophoto metadata unavailable");
+          const metadata = await response.json();
+          if (controller.signal.aborted) return;
+          map.addSource("cog-source", {
+            type: "raster", tiles: [rasterBase + "/tiles/{z}/{x}/{y}.png"],
+            tileSize: 256, minzoom: metadata.minzoom, maxzoom: metadata.maxzoom,
+            bounds: metadata.geographic_bounds,
+          });
+          map.addLayer({ id: "cog-layer", type: "raster", source: "cog-source",
+            paint: { "raster-opacity": 1, "raster-resampling": "linear" } });
+          map.addSource("grids", { type: "geojson", data: featuresRef.current });
+          map.addLayer({ id: "grid-layer", type: "line", source: "grids",
+            paint: { "line-color": "white", "line-width": 2 } });
+          map.addLayer({ id: "grids-labels", type: "symbol", source: "grids",
+            layout: { "text-field": ["get", "name"], "text-size": 12,
+              "text-anchor": "center" },
+            paint: { "text-color": "#ffffff" } });
+          map.setMaxZoom(metadata.maxzoom);
+          map.fitBounds(metadata.geographic_bounds, { padding: 50, duration: 0 });
+          map.setMinZoom(Math.min(map.getZoom(), metadata.minzoom));
+        } catch (error) {
+          if (!controller.signal.aborted) setMapError("Unable to load the published plot map.");
+        }
       });
-
-      mapRef.current.addSource("grids", {
-        type: "geojson",
-        data: apiOutput.features, // Use the grid data directly
-      });
-
-      // Add a layer to show grid boundaries
-      mapRef.current.addLayer({
-        id: "grid-layer",
-        type: "line",
-        source: "grids",
-        paint: {
-          "line-color": "white",
-          "line-width": 2,
-        },
-      });
-
-      mapRef.current.addLayer({
-        id: `grids-labels`,
-        type: "symbol",
-        source: "grids",
-        layout: {
-          "text-field": ["get", "name"],
-          "text-size": 12,
-          "text-anchor": "center",
-        },
-        paint: {
-          "text-color": "#ffffff",
-          // "text-halo-color": "#ffffff",
-          // "text-halo-width": 1
-        },
-      });
-
-      // Fit map to bounds
-      mapRef.current.fitBounds(metadata.geographic_bounds, {
-        padding: 50,
-        duration: 1000,
-      });
-
-      // Set minimum and maximum zoom based on the bounds
-      const minZoom = Math.log2(
-        360 / (metadata.geographic_bounds[2] - metadata.geographic_bounds[0])
-      );
-      mapRef.current.setMinZoom(minZoom);
-      mapRef.current.setMaxZoom(metadata.maxzoom);
-    });
-
+    } catch {
+      setMapError("Unable to initialize the plot map.");
+    }
     return () => {
-      if (mapRef.current) {
-        mapRef.current.remove();
-      }
+      controller.abort();
+      if (map) map.remove();
+      mapRef.current = undefined;
     };
-  }, [apiOutput.features, flightDetails]);
+  }, [flightDetails]);
 
   const exportPlotImages = async () => {
-    if (!mapRef.current || !apiOutput.features) return;
+    if (exporting.current || !apiOutput.features?.features.length) return;
+    exporting.current = true;
 
     try {
       setIsLoading(true);
 
       const response = await fetch(`${API_BASE_URL}/export-images`, {
         method: "POST",
+        credentials: "same-origin",
         headers: {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
           flight_id: apiOutput.flight_details.flight_id,
-          features: apiOutput.features.features,
+          features: apiOutput.features.features.map(f => ({
+            type: f.type, id: f.id, geometry: f.geometry,
+            properties: { id: f.properties.id, name: f.properties.name, plot_num: f.properties.plot_num },
+          })),
         }),
       });
 
       if (!response.ok) {
-        const errorData = await response.json();
-        throw new Error(`Failed to export images: ${errorData.message}`);
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || errorData.message || `HTTP ${response.status}`);
       }
 
+      if (!response.headers.get("Content-Type")?.includes("application/zip")) {
+        throw new Error("Unexpected image archive response");
+      }
       const blob = await response.blob();
       saveAs(blob, "plot_images.zip");
     } catch (error) {
       alert("Error in exporting images " + error);
     } finally {
+      exporting.current = false;
       setIsLoading(false);
     }
   };
 
   return (
     <React.Fragment>
+      {mapError && <Typography role="alert" color="error">{mapError}</Typography>}
       <div
         id="map-container"
         ref={mapContainerRef}
-        style={{ width: "100%", height: "100%" }}
+        style={{ width: "100%", height: "calc(100vh - 159px)" }}
       />
 
       <Backdrop
