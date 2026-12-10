@@ -1,5 +1,5 @@
-import React, { useRef } from "react";
-import { useLocation, useNavigate } from "react-router-dom";
+import React, { useRef, useState } from "react";
+import { Navigate, useLocation, useNavigate } from "react-router-dom";
 import PlotMap from "./plot_map";
 import PlotTable from "./plot_table";
 import { Box } from "@mui/material";
@@ -11,11 +11,13 @@ const PlotFeatures = () => {
   const { state } = location;
   const plotMapRef = useRef(null);
   const navigate = useNavigate();
+  const [features, setFeatures] = useState(state?.features);
 
   if (!state || !state.features || !state.flight_details) {
-    return <div>Loading...</div>;
+    return <Navigate to="/" replace />;
   }
 
+  const output = { ...state, features };
   return (
     <Box
       style={{
@@ -49,7 +51,8 @@ const PlotFeatures = () => {
             maxHeight: "calc(100vh - 111px)",
           }}
         >
-          <PlotTable state={state} plotMapRef={plotMapRef} />
+          <PlotTable state={output} plotMapRef={plotMapRef}
+            onFeaturesChange={updated => setFeatures({ ...features, features: updated })} />
         </Box>
 
         <Box
@@ -61,7 +64,7 @@ const PlotFeatures = () => {
             p: 2,
           }}
         >
-          <PlotMap apiOutput={state} ref={plotMapRef} />
+          <PlotMap apiOutput={output} ref={plotMapRef} />
         </Box>
       </Box>
 

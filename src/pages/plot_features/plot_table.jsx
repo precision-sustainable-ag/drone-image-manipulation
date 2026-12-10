@@ -21,7 +21,7 @@ import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { PSAFigmaButton } from "shared-react-components/src";
 import FlightAccordion from "../../components/FlightAccordion";
 
-const PlotTable = ({ state, plotMapRef }) => {
+const PlotTable = ({ state, plotMapRef, onFeaturesChange }) => {
   const [editingRowId, setEditingRowId] = useState(null);
   const [editValue, setEditValue] = useState("");
   const [anchorEl, setAnchorEl] = useState(null);
@@ -49,13 +49,10 @@ const PlotTable = ({ state, plotMapRef }) => {
   };
 
   const handleSaveClick = () => {
-    setRows((prevRows) =>
-      prevRows.map((row) =>
-        row.id === editingRowId
-          ? { ...row, properties: { ...row.properties, name: editValue } }
-          : row
-      )
-    );
+    const updated = rows.map(row => row.id === editingRowId
+      ? { ...row, properties: { ...row.properties, name: editValue } } : row);
+    setRows(updated);
+    onFeaturesChange?.(updated);
     setEditingRowId(null);
     setEditValue("");
   };
@@ -220,6 +217,7 @@ const PlotTable = ({ state, plotMapRef }) => {
 
   const getFilteredColumns = (rows, allCols) => {
     return allCols.filter((column) => {
+      if (state.analysis && ["gli", "vari"].includes(column.field)) return true;
       if (["plot_num", "plot_name", "actions"].includes(column.field)) {
         return true;
       }
@@ -234,7 +232,7 @@ const PlotTable = ({ state, plotMapRef }) => {
 
   const columns = useMemo(
     () => getFilteredColumns(rows, allColumns),
-    [rows, allColumns]
+    [rows, allColumns, state.analysis]
   );
 
   const exportData = () => {
@@ -314,7 +312,7 @@ const PlotTable = ({ state, plotMapRef }) => {
 
   useEffect(() => {
     exportData();
-  }, []);
+  }, [state]);
 
   return (
     <Box
@@ -336,6 +334,7 @@ const PlotTable = ({ state, plotMapRef }) => {
         </Box>
         <PSAFigmaButton
           text="Export Map and Data"
+          disabled={Boolean(state.analysis)}
           buttonType="LightButton"
           buttonSx={{ backgroundColor: "#516B42" }}
           textSx={{ color: "white" }}

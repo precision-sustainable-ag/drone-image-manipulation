@@ -22,6 +22,7 @@ import Header from "../../components/Header";
 import Footer from "../../components/Footer";
 import FlightAccordion from "../../components/FlightAccordion";
 import { normalizeImportedGrid, validGridSettings } from "../../utils/plotGrid.mjs";
+import { validateAnalysisResponse } from "../../utils/plotAnalysis.mjs";
 
 const atlasMode = import.meta.env.VITE_ATLAS_VIEWER_DEMO === "true";
 
@@ -38,11 +39,7 @@ function DrawPlots() {
 
   const [walkPattern, setWalkPattern] = useState("dh");
   const [walkStartLocation, setWalkStartLocation] = useState("tl");
-  const [fieldFeatures, setFieldFeatures] = useState({
-    planting_date: null,
-    insect_damage: null,
-    crop_type: null,
-  });
+  const [fieldFeatures, setFieldFeatures] = useState({});
 
   const [coordinateFeatures, setCoordinateFeatures] = useState({});
   const [uploadedGeojson, setUploadedGeojson] = useState(null);
@@ -127,8 +124,8 @@ function DrawPlots() {
   };
 
   const sendGrid = async () => {
-    // Atlas scientific analysis is enabled in the next implementation increment.
-    if (atlasMode) return;
+    if (loading || !settingsValid || !state?.flightDetails ||
+        (!atlasMode && state.flightDetails.view_only)) return;
     // TODO: error handling, loading modal
     // TODO: sending field features
     if (
@@ -173,6 +170,11 @@ function DrawPlots() {
           },
         }
       );
+      if (atlasMode) {
+        const result = validateAnalysisResponse(response.data, requestData);
+        navigate("/plot-features", { state: result });
+        return;
+      }
       setIsSubmitted(true);
       let responseData = response.data;
       if (typeof responseData === "string") {
@@ -193,7 +195,8 @@ function DrawPlots() {
       }
     } catch (error) {
       console.error("Error in sending grid", error);
-      alert("Could not process. Please try again later");
+      alert(atlasMode && typeof error.response?.data?.error === "string"
+        ? error.response.data.error : "Could not process. Please try again later");
       setIsSubmitted(false);
     } finally {
       setLoading(false);
@@ -482,11 +485,11 @@ function DrawPlots() {
         prevFunc={() => {
           navigate("/explore", { state: state.flightList });
         }}
+        prevDisabled={loading}
         nextFunc={sendGrid}
         nextDisabled={
-          atlasMode || loading || !settingsValid ||
-          [null, undefined, ""].includes(fieldFeatures["crop_type"]) ||
-          [null, undefined, ""].includes(fieldFeatures["lead_scientist"]) ||
+          (!atlasMode && state.flightDetails.view_only) || loading || !settingsValid ||
+          !fieldFeatures.crop_type?.trim() || !fieldFeatures.lead_scientist?.trim() ||
           !coordinateFeatures.features ||
           coordinateFeatures.features.length === 0
         }
